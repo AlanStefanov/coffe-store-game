@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "ddb:create": "node tools/dynamodb/create-table.mjs",
     "ddb:seed": "node tools/dynamodb/seed-score.mjs",
-    "ddb:read": "node tools/dynamodb/read-scores.mjs"
+    "ddb:read": "node tools/dynamodb/read-scores.mjs",
+    "assets:ph": "node tools/assets/fetch-polyhaven.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.750.0",
