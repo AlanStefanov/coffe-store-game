@@ -52,6 +52,63 @@ Cada archivo de US debe incluir (plantilla sugerida):
 4. Implementar **una US por PR** cuando sea posible. Si hay dependencia fuerte, documentarlo en la PR.
 5. Al abrir PR, enlazar la US y marcar criterios cumplidos.
 
+## Loop paralelo recomendado (4 agentes)
+
+Para avanzar rápido sin romper el árbol de trabajo, el Orchestrator puede ejecutar un loop con **4 agentes en paralelo** (2 backend + 2 frontend), cada uno con una US independiente.
+
+### Reglas del loop
+- Seleccionar 4 US sin solapamiento fuerte de archivos (2 backend / 2 frontend).
+- Actualizar `doc/STATUS.md` antes de empezar: marcar cada US como `🟡 In Progress`, asignar responsable, rama y nota.
+- Una rama por US (1 US = 1 PR cuando sea posible).
+- No hacer trabajo manual en las ramas de los agentes mientras corren.
+
+### Worktrees temporales (obligatorio en este loop)
+
+Usar `git worktree` para aislar cada rama en un directorio temporal (evita romper el working tree principal y conflictos de cambios locales):
+
+```bash
+# desde el repo principal (main actualizado)
+git fetch origin
+mkdir -p /tmp/csg-worktrees
+
+git worktree add -b <tipo>/US-<area>-<XXX>-<slug> /tmp/csg-worktrees/us-<area>-<xxx> origin/main
+# repetir para las 4 US
+```
+
+Ejemplo (4 agentes):
+
+```bash
+git worktree add -b chore/US-backend-001-release-please /tmp/csg-worktrees/us-backend-001 origin/main
+git worktree add -b feature/US-backend-002-dynamodb-contract /tmp/csg-worktrees/us-backend-002 origin/main
+git worktree add -b feature/US-frontend-001-shell-navigation /tmp/csg-worktrees/us-frontend-001 origin/main
+git worktree add -b feature/US-frontend-002-name-entry-validation /tmp/csg-worktrees/us-frontend-002 origin/main
+```
+
+### Ejecución por agente
+- Cada agente trabaja **solo** dentro de su worktree/rama asignada.
+- Cada agente lee su US, implementa, ejecuta validación (build/typecheck/tests según corresponda) y hace commit convencional.
+- El agente no hace merge ni borra ramas; no pisa otros worktrees.
+
+### Cierre del loop (Orchestrator)
+1. Revisar commits/resultados de cada worktree.
+2. Hacer push de cada rama:
+   ```bash
+   git -C /tmp/csg-worktrees/us-backend-001 push -u origin <rama>
+   # repetir por cada worktree
+   ```
+3. Abrir PRs a `main` (1 por US) con link a la US y evidencia/validación.
+4. Actualizar `doc/STATUS.md` (PR link / estado).
+5. Tras merge, borrar ramas remotas/locales y limpiar worktrees:
+   ```bash
+   git worktree remove /tmp/csg-worktrees/us-backend-001
+   # ...
+   git worktree prune
+   ```
+
+### Notas
+- Si una US depende de otra, no va en el mismo loop paralelo salvo coordinación explícita.
+- Antes de crear worktrees nuevos, confirmar que no quedan worktrees viejos (`git worktree list`).
+
 ## Gitflow (trunk-based simple)
 
 ### Regla base
