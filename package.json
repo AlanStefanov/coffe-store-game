@@ -1,0 +1,30 @@
+{
+  "name": "coffe-store-game",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "ddb:create": "node tools/dynamodb/create-table.mjs",
+    "ddb:seed": "node tools/dynamodb/seed-score.mjs",
+    "ddb:read": "node tools/dynamodb/read-scores.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.750.0",
+    "@aws-sdk/credential-providers": "^3.750.0",
+    "@aws-sdk/lib-dynamodb": "^3.750.0",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  },
+  "packageManager": "yarn@1.22.22"
+}

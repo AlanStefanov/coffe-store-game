@@ -1,0 +1,33 @@
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./.dynamodb:/home/dynamodblocal/data
+    profiles: ["local-db"]
+
+  # Servidor estático para probar build/headers/caché de assets
+  web:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./dist:/usr/share/nginx/html:ro
+    profiles: ["preview"]
+
+  # Utilitario Node para instalar/build/scripts sin depender del host
+  tools:
+    image: node:20-alpine
+    working_dir: /workspace
+    volumes:
+      - ./:/workspace
+    environment:
+      - AWS_PROFILE=${AWS_PROFILE:-cafe-dash-dev}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_SDK_LOAD_CONFIG=1
+      - RANKING_TABLE=${RANKING_TABLE:-cafe-dash-ranking}
+      - RANKING_MODE=${RANKING_MODE:-aws}
+      - DYNAMODB_ENDPOINT=${DYNAMODB_ENDPOINT:-http://dynamodb-local:8000}
+    profiles: ["tools"]
