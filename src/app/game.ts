@@ -34,19 +34,28 @@ export class GameApp {
   private showNameEntry(): void {
     setScene("name-entry");
     renderNameEntry(this.uiRoot, gameState.profile?.displayName ?? "", async (name) => {
+      const existingProfile = gameState.profile;
       const profile: PlayerProfile = {
-        playerId: gameState.profile?.playerId ?? createId("p"),
+        playerId: existingProfile?.playerId ?? createId("p"),
         displayName: name,
-        createdAt: gameState.profile?.createdAt ?? nowIso(),
+        createdAt: existingProfile?.createdAt ?? nowIso(),
       };
-      saveLocalProfile(profile);
+
+      try {
+        saveLocalProfile(profile);
+      } catch (err) {
+        console.error("No se pudo guardar el perfil local:", err);
+        throw err; // la escena muestra el error y mantiene el formulario
+      }
+
       setProfile(profile);
 
       try {
         const ranking = await this.rankingPromise;
         await ranking.upsertProfile(profile);
       } catch (err) {
-        console.warn("No se pudo registrar el perfil en ranking remoto:", err);
+        // Fallback local: si falla remoto, el jugador igual puede seguir.
+        console.warn("No se pudo registrar el perfil en ranking remoto (fallback local):", err);
       }
       await this.showMenu();
     });
