@@ -90,3 +90,10 @@ Ver árbol en `doc1.md` y carpetas `src/`, `tools/`, `skills/`.
 ## Notas de seguridad / alcance
 - El cliente usa credenciales del perfil local solo para desarrollo MVP.
 - El contrato deja listo el paso a API + auth Google en v2 (no enviar credenciales al navegador en producción).
+
+## Releases automáticos (release-please)
+- Los merges a `main` disparan el workflow `.github/workflows/release-please.yml`.
+- El flujo usa [Conventional Commits](https://www.conventionalcommits.org/) para calcular el bump semver y actualizar `CHANGELOG.md`.
+- `release-please` abre/actualiza un Release PR; al mergear ese PR se crea el tag `vX.Y.Z` y el GitHub Release correspondiente.
+- El bootstrap está alineado a `package.json`/manifest en `0.1.0` (tag inicial `v0.1.0` ya existente en el repo).
+- No se usan secretos propios: el workflow usa el `GITHUB_TOKEN` provisto por GitHub Actions.
