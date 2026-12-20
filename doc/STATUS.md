@@ -9,8 +9,8 @@ Convención de estados: `⬜ Todo` | `🟡 In Progress` | `✅ Done` | `⛔ Bloc
 
 | US | Título | Estado | Responsable | Rama | PR | Notas |
 |---|---|---|---|---|---|---|
-| US-backend-001 | Bootstrap de releases automáticos con release-please | ⬜ Todo | - | - | - | Primer commit/tag `v0.1.0` ya creado; falta automatizar releases/changelog |
-| US-backend-002 | Endurecer contrato de tabla DynamoDB para ranking | ⬜ Todo | - | - | - |  |
+| US-backend-001 | Bootstrap de releases automáticos con release-please | 🟡 In Progress | Agente Backend 1 | `chore/US-backend-001-release-please` | - | Trabajando en worktree temporal |
+| US-backend-002 | Endurecer contrato de tabla DynamoDB para ranking | 🟡 In Progress | Agente Backend 2 | `feature/US-backend-002-dynamodb-contract` | - | Trabajando en worktree temporal |
 | US-backend-003 | Seed y lectura de ranking con smoke validation (local/AWS) | ⬜ Todo | - | - | - |  |
 | US-backend-004 | Contrato API-ready del servicio de ranking con validación e idempotencia | ⬜ Todo | - | - | - |  |
 | US-backend-005 | Esquema y migración versionada de guardado local/perfil | ⬜ Todo | - | - | - |  |
@@ -20,8 +20,8 @@ Convención de estados: `⬜ Todo` | `🟡 In Progress` | `✅ Done` | `⛔ Bloc
 
 | US | Título | Estado | Responsable | Rama | PR | Notas |
 |---|---|---|---|---|---|---|
-| US-frontend-001 | Shell/UI base y navegación de escenas | ⬜ Todo | - | - | - |  |
-| US-frontend-002 | Ingreso de nombre con validación y persistencia local | ⬜ Todo | - | - | - |  |
+| US-frontend-001 | Shell/UI base y navegación de escenas | 🟡 In Progress | Agente Frontend 1 | `feature/US-frontend-001-shell-navigation` | - | Trabajando en worktree temporal |
+| US-frontend-002 | Ingreso de nombre con validación y persistencia local | 🟡 In Progress | Agente Frontend 2 | `feature/US-frontend-002-name-entry-validation` | - | Trabajando en worktree temporal |
 | US-frontend-003 | HUD y pantalla de resultados con feedback claro en español | ⬜ Todo | - | - | - |  |
 | US-frontend-004 | Core loop jugable Café 1 Nivel 1 | ⬜ Todo | - | - | - |  |
 | US-frontend-005 | Integración de ranking en UI (top, envío y errores) | ⬜ Todo | - | - | - |  |
@@ -31,4 +31,7 @@ Convención de estados: `⬜ Todo` | `🟡 In Progress` | `✅ Done` | `⛔ Bloc
 
 ## En progreso ahora
 
-- (vacío)
+- US-backend-001 (Agente Backend 1) — `chore/US-backend-001-release-please`
+- US-backend-002 (Agente Backend 2) — `feature/US-backend-002-dynamodb-contract`
+- US-frontend-001 (Agente Frontend 1) — `feature/US-frontend-001-shell-navigation`
+- US-frontend-002 (Agente Frontend 2) — `feature/US-frontend-002-name-entry-validation`
