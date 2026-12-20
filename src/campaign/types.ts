@@ -3,6 +3,16 @@ export interface LevelConfig {
   level: number;
   goalScore: number;
   customers: number;
+  timeLimitSec: number;
+  tables: number;
+  initialSpawnDelaySec?: number;
+  spawnIntervalSec?: number;
+  tableCapacities?: number[];
+  groupSizes?: number[];
+  menuReadSec?: number;
+  brewTimeSec?: number;
+  consumeTimeSec?: number;
+  basePrice?: number;
   hasPcStations: boolean;
   hasConsoles: boolean;
   joke: string;
