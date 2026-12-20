@@ -1,4 +1,5 @@
-export const GAME_TITLE = "Aesthetic Brew & Console Dash";
+export const GAME_TITLE = "Latte Run";
+export const GAME_SUBTITLE = "Incremental Game";
 export const TAGLINE = "Café de especialidad, caos de especialidad.";
 export const TOTAL_CAFES = 4;
 export const LEVELS_PER_CAFE = 5;
