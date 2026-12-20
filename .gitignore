@@ -11,3 +11,6 @@ coverage/
 
 # keep aws secrets out
 .aws/
+
+# Paquetes de assets descargados a mano (no se versionan)
+/*.zip
