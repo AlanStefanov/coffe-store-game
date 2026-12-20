@@ -21,35 +21,67 @@ export class GameApp {
   }
 
   async start(): Promise<void> {
-    const profile = loadLocalProfile();
-    if (profile) setProfile(profile);
-    this.showIntro();
+    try {
+      const profile = loadLocalProfile();
+      if (profile) setProfile(profile);
+      this.showIntro();
+    } catch (err) {
+      console.error("Error al iniciar la app:", err);
+      this.showFatalFallback("No pude iniciar el turno. Recargá la página y probamos de nuevo.");
+    }
   }
 
   private showIntro(): void {
-    setScene("intro");
-    renderIntro(this.uiRoot, () => this.showNameEntry());
+    try {
+      setScene("intro");
+      const hasProfile = Boolean(gameState.profile);
+      renderIntro(this.uiRoot, {
+        ctaLabel: hasProfile ? "Entrar al menú" : "Empezar turno",
+        note: hasProfile
+          ? `Volviste, ${gameState.profile?.displayName ?? "barista"}. El delantal sigue juzgándote.`
+          : "Tip: sonreí. El cliente \"está en un proceso\".",
+        onContinue: () => {
+          if (gameState.profile) {
+            void this.showMenu();
+          } else {
+            this.showNameEntry();
+          }
+        },
+      });
+    } catch (err) {
+      this.handleNavigationError("intro", err);
+    }
   }
 
   private showNameEntry(): void {
-    setScene("name-entry");
-    renderNameEntry(this.uiRoot, gameState.profile?.displayName ?? "", async (name) => {
-      const profile: PlayerProfile = {
-        playerId: gameState.profile?.playerId ?? createId("p"),
-        displayName: name,
-        createdAt: gameState.profile?.createdAt ?? nowIso(),
-      };
-      saveLocalProfile(profile);
-      setProfile(profile);
+    try {
+      setScene("name-entry");
+      renderNameEntry(this.uiRoot, {
+        initialName: gameState.profile?.displayName ?? "",
+        canCancel: Boolean(gameState.profile),
+        onCancel: () => void this.showMenu(),
+        onSubmit: async (name) => {
+          const profile: PlayerProfile = {
+            playerId: gameState.profile?.playerId ?? createId("p"),
+            displayName: name,
+            createdAt: gameState.profile?.createdAt ?? nowIso(),
+          };
+          saveLocalProfile(profile);
+          setProfile(profile);
 
-      try {
-        const ranking = await this.rankingPromise;
-        await ranking.upsertProfile(profile);
-      } catch (err) {
-        console.warn("No se pudo registrar el perfil en ranking remoto:", err);
-      }
-      await this.showMenu();
-    });
+          try {
+            const ranking = await this.rankingPromise;
+            await ranking.upsertProfile(profile);
+          } catch (err) {
+            // Fallback local: si falla remoto, el jugador igual puede seguir.
+            console.warn("No se pudo registrar el perfil en ranking remoto (fallback local):", err);
+          }
+          await this.showMenu();
+        },
+      });
+    } catch (err) {
+      this.handleNavigationError("name-entry", err);
+    }
   }
 
   private async showMenu(): Promise<void> {
@@ -57,68 +89,144 @@ export class GameApp {
       this.showNameEntry();
       return;
     }
-    setScene("menu");
-    let leaderboard: Awaited<ReturnType<RankingClient["getTopScores"]>> = [];
-    let status = "Listo para abrir la cafetería más insoportablemente aesthetic del barrio.";
     try {
-      const ranking = await this.rankingPromise;
-      leaderboard = await ranking.getTopScores(10);
-      status = `Ranking listo (${appConfig.rankingMode}). Top ${leaderboard.length}.`;
+      setScene("menu");
+      let leaderboard: Awaited<ReturnType<RankingClient["getTopScores"]>> = [];
+      let status = "Listo para abrir la cafetería más insoportablemente aesthetic del barrio.";
+      try {
+        const ranking = await this.rankingPromise;
+        leaderboard = await ranking.getTopScores(10);
+        status = `Ranking listo (${appConfig.rankingMode}). Top ${leaderboard.length}.`;
+      } catch (err) {
+        console.warn("No se pudo leer ranking:", err);
+        status = `No pude leer el ranking (${appConfig.rankingMode}). Podés jugar igual, el ego se banca solo.`;
+      }
+      renderMenu(this.uiRoot, {
+        profile: gameState.profile,
+        leaderboard,
+        status,
+        onPlay: () => void this.playTestRun(),
+        onChangeName: () => this.showNameEntry(),
+        onBackToIntro: () => this.showIntro(),
+      });
     } catch (err) {
-      console.warn("No se pudo leer ranking:", err);
-      status = `No pude leer el ranking (${appConfig.rankingMode}). Podés jugar igual.`;
+      this.handleNavigationError("menu", err);
     }
-    renderMenu(this.uiRoot, gameState.profile, leaderboard, status, () => void this.playTestRun());
   }
 
   private async playTestRun(): Promise<void> {
-    if (!gameState.profile) return;
-    setScene("level");
-
-    // Hito 1: simulación corta para validar flujo + escritura de score.
-    const started = Date.now();
-    let score = 0;
-    let served = 0;
-    const target = 5;
-    for (let timeLeft = 5; timeLeft >= 1; timeLeft--) {
-      served = Math.min(target, served + 1);
-      score += 120 + timeLeft * 10;
-      renderHud(this.uiRoot, {
-        playerName: gameState.profile.displayName,
-        score,
-        timeLeft,
-        served,
-        target,
-      });
-      await sleep(700);
+    if (!gameState.profile) {
+      this.showNameEntry();
+      return;
     }
+    try {
+      setScene("level");
 
-    const result: RunResult = {
-      runId: createId("r"),
-      playerId: gameState.profile.playerId,
-      displayName: gameState.profile.displayName,
-      score,
-      cafeReached: 1,
-      levelReached: 1,
-      durationMs: Date.now() - started,
-      createdAt: nowIso(),
-    };
-    setLastResult(result);
-    await this.showResults(result);
+      // Hito 1: simulación corta para validar flujo + escritura de score.
+      const started = Date.now();
+      let score = 0;
+      let served = 0;
+      const target = 5;
+      for (let timeLeft = 5; timeLeft >= 1; timeLeft--) {
+        served = Math.min(target, served + 1);
+        score += 120 + timeLeft * 10;
+        renderHud(this.uiRoot, {
+          playerName: gameState.profile.displayName,
+          score,
+          timeLeft,
+          served,
+          target,
+        });
+        await sleep(700);
+      }
+
+      const result: RunResult = {
+        runId: createId("r"),
+        playerId: gameState.profile.playerId,
+        displayName: gameState.profile.displayName,
+        score,
+        cafeReached: 1,
+        levelReached: 1,
+        durationMs: Date.now() - started,
+        createdAt: nowIso(),
+      };
+      setLastResult(result);
+      await this.showResults(result);
+    } catch (err) {
+      this.handleNavigationError("level", err);
+    }
   }
 
   private async showResults(result: RunResult): Promise<void> {
-    setScene("results");
-    let submitStatus = "Enviando puntaje al ranking...";
-    renderResults(this.uiRoot, result, submitStatus, () => void this.showMenu());
     try {
-      const ranking = await this.rankingPromise;
-      await ranking.submitRun(result);
-      submitStatus = "Puntaje guardado en ranking. La falsa modestia también suma.";
+      setScene("results");
+      let submitStatus = "Enviando puntaje al ranking...";
+
+      const render = (status: string): void => {
+        renderResults(this.uiRoot, {
+          result,
+          submitStatus: status,
+          onBack: () => void this.showMenu(),
+          onPlayAgain: () => void this.playTestRun(),
+        });
+      };
+
+      render(submitStatus);
+      try {
+        const ranking = await this.rankingPromise;
+        await ranking.submitRun(result);
+        submitStatus = "Puntaje guardado en ranking. La falsa modestia también suma.";
+      } catch (err) {
+        console.warn("No se pudo enviar el puntaje:", err);
+        submitStatus = "No se pudo enviar el puntaje al ranking remoto. El resultado quedó en esta sesión.";
+      }
+      // Evita re-render si el jugador ya navegó a otra escena.
+      if (gameState.scene === "results" && gameState.lastResult?.runId === result.runId) {
+        render(submitStatus);
+      }
     } catch (err) {
-      console.warn("No se pudo enviar el puntaje:", err);
-      submitStatus = "No se pudo enviar el puntaje al ranking remoto. El resultado quedó en esta sesión.";
+      this.handleNavigationError("results", err);
     }
-    renderResults(this.uiRoot, result, submitStatus, () => void this.showMenu());
   }
+
+  private handleNavigationError(scene: string, err: unknown): void {
+    console.error(`Error de navegación en escena "${scene}":`, err);
+    if (gameState.profile) {
+      this.showFatalFallback(
+        "Algo salió mal en la navegación. Volvamos al menú antes de que se enfríe el café.",
+        () => {
+          void this.showMenu();
+        },
+        "Volver al menú",
+      );
+      return;
+    }
+    this.showFatalFallback(
+      "Algo salió mal en la navegación. Volvemos a la intro para retomar el turno.",
+      () => {
+        this.showIntro();
+      },
+      "Ir a la intro",
+    );
+  }
+
+  private showFatalFallback(message: string, action?: () => void, actionLabel = "Reintentar"): void {
+    setScene("intro");
+    this.uiRoot.innerHTML = `
+      <section class="panel">
+        <p class="muted">Sistema de emergencias baristas</p>
+        <h2>Se nos derramó el café</h2>
+        <p>${escapeHtml(message)}</p>
+        <div class="row">
+          ${action ? `<button id="btn-fallback" type="button">${escapeHtml(actionLabel)}</button>` : ""}
+        </div>
+      </section>
+    `;
+    const btn = this.uiRoot.querySelector<HTMLButtonElement>("#btn-fallback");
+    if (action && btn) btn.addEventListener("click", action, { once: true });
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 }
