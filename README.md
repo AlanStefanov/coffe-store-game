@@ -51,18 +51,37 @@ Tabla: `cafe-dash-ranking` (configurable por `RANKING_TABLE`)
 - **SK (`sk`, S):** `PROFILE` | `RUN#<createdAt>#<runId>`
 - **GSI1:** `gsi1pk` (S) = `LB#v1`, `gsi1sk` (S) = `SCORE#<invScore>#<createdAt>#<runId>`
   - Permite top global ordenado por score desc (invScore asc)
+- **Billing mode:** `PAY_PER_REQUEST`
+- **Proyección GSI1:** `INCLUDE` (`playerId`, `displayName`, `score`, `cafeReached`, `levelReached`, `createdAt`, `runId`, `schemaVersion`)
+
+Variables soportadas por scripts DynamoDB (`create-table`, `seed-score`, `read-scores`):
+- `RANKING_MODE=aws|local` (default: `aws`)
+- `AWS_PROFILE` (default: `cafe-dash-dev`, usado en modo `aws` con `~/.aws`)
+- `AWS_REGION` o `AWS_DEFAULT_REGION` (default: `us-east-1`)
+- `RANKING_TABLE` (default: `cafe-dash-ranking`)
+- `DYNAMODB_ENDPOINT` (solo relevante en `local`; default: `http://localhost:8000`)
+
+Notas:
+- `create-table.mjs` es **idempotente**: si la tabla ya existe, termina con exit code 0 y muestra estado actual (sin recrearla).
+- Los scripts loguean modo/tabla/región/endpoint o perfil (sin secretos ni credenciales).
 
 ### Crear tabla (AWS real, usa perfil de ~/.aws)
 ```bash
 export AWS_PROFILE=cafe-dash-dev
 export AWS_SDK_LOAD_CONFIG=1
 export RANKING_MODE=aws
+export AWS_REGION=us-east-1
 export RANKING_TABLE=cafe-dash-ranking
 node tools/dynamodb/create-table.mjs
 ```
 
 ### Seed + lectura de prueba (AWS real)
 ```bash
+export AWS_PROFILE=cafe-dash-dev
+export AWS_SDK_LOAD_CONFIG=1
+export RANKING_MODE=aws
+export AWS_REGION=us-east-1
+export RANKING_TABLE=cafe-dash-ranking
 node tools/dynamodb/seed-score.mjs
 node tools/dynamodb/read-scores.mjs
 ```
@@ -71,6 +90,7 @@ node tools/dynamodb/read-scores.mjs
 ```bash
 docker compose -f docker-compose.tools.yml --profile local-db up -d
 export RANKING_MODE=local
+export AWS_REGION=us-east-1
 export DYNAMODB_ENDPOINT=http://localhost:8000
 export RANKING_TABLE=cafe-dash-ranking
 node tools/dynamodb/create-table.mjs
