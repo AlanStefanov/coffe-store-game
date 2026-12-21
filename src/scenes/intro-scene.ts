@@ -1,6 +1,7 @@
 import { GAME_TITLE, GAME_SUBTITLE } from "../shared/constants";
 import { createIntroScene, type IntroScene } from "../render/intro-scene";
 import { isMuted, playTrack, setMuted } from "../services/audio/music";
+import { escapeHtml } from "../shared/utils";
 
 export interface IntroSceneOptions {
   onContinue: () => void;
@@ -113,6 +114,4 @@ export function mountIntroFrame(container: HTMLElement, content: string, options
   return dispose;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
-}
+
