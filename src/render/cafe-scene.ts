@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { clone as cloneSkinnedModel } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { patienceRatio } from "../gameplay/rules";
-import { animationForStatus, loadCharacterTemplates, type CharacterAnimation } from "./characters";
+import { animationForStatus, applySeatedPose, clearSeatedPose, loadCharacterTemplates, type CharacterAnimation } from "./characters";
 import { HOME_NODE, PICKUP_COUNTER_NODE, TABLE_POSITIONS, TRASH_SINK_NODE } from "../gameplay/navigation";
 import type { Customer, LevelState } from "../gameplay/types";
 
@@ -33,12 +33,18 @@ interface Actor {
   root: THREE.Group;
   characters: THREE.Group[];
   walking: boolean;
+  seated: boolean;
   pose: CharacterAnimation;
   bubble: THREE.Sprite;
   patience: THREE.Mesh;
   selection: THREE.Mesh;
   bubbleKey: string;
 }
+
+/** Estados visualmente sentados en la mesa asignada (dominio sin cambios). */
+const SEATED_STATUSES = new Set<Customer["status"]>([
+  "reading", "readyToOrder", "cooking", "ready", "pickedUp", "drinking", "waitingForCheck",
+]);
 
 interface TableVisual {
   root: THREE.Group;
@@ -50,12 +56,12 @@ interface TableVisual {
 
 export async function createCafeScene(container: HTMLElement, tableCount = 4): Promise<CafeScene> {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -77,7 +83,7 @@ export async function createCafeScene(container: HTMLElement, tableCount = 4): P
   const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
   sun.position.set(-6, 14, 8);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 40 });
   sun.shadow.bias = -0.0005;
   scene.add(sun);
@@ -191,8 +197,8 @@ export async function createCafeScene(container: HTMLElement, tableCount = 4): P
     const delta = clock.getDelta();
     const t = clock.elapsedTime;
     for (const a of actors.values()) {
-      a.root.position.y = Math.sin(t * 3 + a.root.id) * 0.025;
-      a.characters.forEach((character) => updateCharacter(character, delta, t, a.pose));
+      a.root.position.y = a.seated ? 0 : Math.sin(t * 3 + a.root.id) * 0.025;
+      a.characters.forEach((character) => updateCharacter(character, delta, t, a.pose, a.seated));
     }
     barista.position.lerp(baristaTarget, 1 - Math.exp(-delta * 9));
     updateCharacter(barista.userData.character as THREE.Group, delta, t, barista.position.distanceTo(baristaTarget) > 0.12 ? "Walk" : "Idle");
@@ -224,6 +230,7 @@ export async function createCafeScene(container: HTMLElement, tableCount = 4): P
       }
       placeActor(actor, c, next);
       actor.walking = c.status === "spawning" || c.status === "walkingToTable" || c.status === "exiting";
+      actor.seated = SEATED_STATUSES.has(c.status);
       actor.pose = animationForStatus(c.status);
       actor.selection.visible = next.selectedCustomerId === c.id;
       const key = `${c.status}:${c.order}:${c.groupSize}`;
@@ -338,77 +345,60 @@ export async function createCafeScene(container: HTMLElement, tableCount = 4): P
 
 interface CafeTextures {
   floor: THREE.Texture | null;
-  floorNormal: THREE.Texture | null;
-  floorRoughness: THREE.Texture | null;
   wall: THREE.Texture | null;
-  wallNormal: THREE.Texture | null;
-  wallRoughness: THREE.Texture | null;
 }
 
+/** Sólo difusas: las normales/roughness no se usan con materiales Lambert y encarecen cada píxel. */
 async function loadCafeTextures(): Promise<CafeTextures> {
   const textureLoader = new THREE.TextureLoader();
   const load = (path: string) => textureLoader.loadAsync(`${BASE}${path}`).catch((error: unknown) => {
     console.warn(`No se pudo cargar la textura ${path}:`, error);
     return null;
   });
-  const [floor, floorNormal, floorRoughness, wall, wallNormal, wallRoughness] = await Promise.all([
+  const [floor, wall] = await Promise.all([
     load("assets/textures/wood_floor/wood_floor_diff_1k.jpg"),
-    load("assets/textures/wood_floor/wood_floor_nor_gl_1k.jpg"),
-    load("assets/textures/wood_floor/wood_floor_rough_1k.jpg"),
     load("assets/textures/beige_wall_001/beige_wall_001_diff_1k.jpg"),
-    load("assets/textures/beige_wall_001/beige_wall_001_nor_gl_1k.jpg"),
-    load("assets/textures/beige_wall_001/beige_wall_001_rough_1k.jpg"),
   ]);
-  for (const texture of [floor, floorNormal, floorRoughness, wall, wallNormal, wallRoughness]) {
+  for (const texture of [floor, wall]) {
     if (!texture) continue;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.colorSpace = texture === floor || texture === wall ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    texture.colorSpace = THREE.SRGBColorSpace;
   }
   if (floor) floor.repeat.set(5, 4);
-  if (floorNormal) floorNormal.repeat.set(5, 4);
-  if (floorRoughness) floorRoughness.repeat.set(5, 4);
   if (wall) wall.repeat.set(5, 1.5);
-  if (wallNormal) wallNormal.repeat.set(5, 1.5);
-  if (wallRoughness) wallRoughness.repeat.set(5, 1.5);
-  return { floor, floorNormal, floorRoughness, wall, wallNormal, wallRoughness };
+  return { floor, wall };
 }
 
 function buildRoom(scene: THREE.Scene, textures: CafeTextures): void {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 18), new THREE.MeshStandardMaterial({
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 18), new THREE.MeshLambertMaterial({
     map: textures.floor,
-    normalMap: textures.floorNormal,
-    roughnessMap: textures.floorRoughness,
-    roughness: 0.85,
     color: textures.floor ? 0xffffff : 0xe9dcc7,
   }));
   floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
+  floor.receiveShadow = false;
   scene.add(floor);
 
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(26, 7), new THREE.MeshStandardMaterial({
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(26, 7), new THREE.MeshLambertMaterial({
     map: textures.wall,
-    normalMap: textures.wallNormal,
-    roughnessMap: textures.wallRoughness,
-    roughness: 0.95,
     color: textures.wall ? 0xffffff : 0xd8c3a5,
   }));
   wall.position.set(0, 3.5, -9);
-  wall.receiveShadow = true;
+  wall.receiveShadow = false;
   scene.add(wall);
 
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 6.5), new THREE.MeshStandardMaterial({ color: 0x9c5f46, roughness: 1 }));
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 6.5), new THREE.MeshLambertMaterial({ color: 0x9c5f46 }));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(0, 0.01, 0.5);
-  rug.receiveShadow = true;
+  rug.receiveShadow = false;
   scene.add(rug);
 
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.4), new THREE.MeshStandardMaterial({ map: chalkboardTexture(), roughness: 0.9 }));
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.4), new THREE.MeshLambertMaterial({ map: chalkboardTexture() }));
   board.position.set(-5.4, 3.6, -8.95);
   scene.add(board);
 
   for (const { x, z } of TABLE_POSITIONS) {
     const lamp = new THREE.Group();
-    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.45, 24, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2b2e, side: THREE.DoubleSide, roughness: 0.5 }));
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.45, 24, 1, true), new THREE.MeshLambertMaterial({ color: 0x2b2b2e, side: THREE.DoubleSide }));
     shade.position.y = 4.1;
     lamp.add(shade);
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
@@ -418,9 +408,6 @@ function buildRoom(scene: THREE.Scene, textures: CafeTextures): void {
     glow.scale.set(2.4, 2.4, 1);
     glow.position.y = 3.9;
     lamp.add(glow);
-    const warmLight = new THREE.PointLight(0xffc27a, 18, 8, 2);
-    warmLight.position.y = 3.55;
-    lamp.add(warmLight);
     lamp.position.set(x, 0, z);
     scene.add(lamp);
   }
@@ -513,7 +500,7 @@ function createActor(c: Customer, clients: GLTF[]): Actor {
   selection.visible = false;
   root.add(selection);
 
-  return { root, characters, walking: false, pose: "Idle", bubble, patience, selection, bubbleKey: "" };
+  return { root, characters, walking: false, seated: false, pose: "Idle", bubble, patience, selection, bubbleKey: "" };
 }
 
 function placeActor(actor: Actor, c: Customer, state: LevelState): void {
@@ -533,15 +520,16 @@ function placeActor(actor: Actor, c: Customer, state: LevelState): void {
   }
   if (c.tableIndex !== null) {
     const { x, z } = TABLE_POSITIONS[c.tableIndex];
-    const side = c.tableIndex % 2 === 0 ? -1 : 1;
-    const tablePosition = new THREE.Vector3(x + side * 0.35, 0, z);
+    // Lado alejado de la cámara: se ven las caras por encima de la mesa y coincide con la silla del modelo.
+    const seatPosition = new THREE.Vector3(x, 0, z - 0.85);
     if (c.status === "walkingToTable") {
       const progress = THREE.MathUtils.clamp(1 - c.phaseTimerMs / 650, 0, 1);
-      actor.root.position.lerpVectors(linePosition, tablePosition, progress);
+      actor.root.position.lerpVectors(linePosition, seatPosition, progress);
+      actor.root.rotation.y = 0;
     } else {
-      actor.root.position.copy(tablePosition);
+      actor.root.position.copy(seatPosition);
+      actor.root.rotation.y = 0;
     }
-    actor.root.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
   }
 }
 
@@ -586,7 +574,10 @@ function fitCharacter(source: GLTF, targetHeight: number, paletteIndex: number):
   model.scale.setScalar(scale);
   model.position.set(-((bounds.min.x + bounds.max.x) * 0.5) * scale, -bounds.min.y * scale, -((bounds.min.z + bounds.max.z) * 0.5) * scale);
   model.traverse((object) => {
-    if (object instanceof THREE.Bone) object.userData.restRotation = object.rotation.clone();
+    if (object instanceof THREE.Bone) {
+      object.userData.restRotation = object.rotation.clone();
+      object.userData.restPosition = object.position.clone();
+    }
   });
   const character = new THREE.Group();
   character.add(model);
@@ -599,10 +590,14 @@ function fitCharacter(source: GLTF, targetHeight: number, paletteIndex: number):
   return character;
 }
 
-function updateCharacter(character: THREE.Group, delta: number, time: number, pose: CharacterAnimation): void {
+function updateCharacter(character: THREE.Group, delta: number, time: number, pose: CharacterAnimation, seated = false): void {
   const mixer = character.userData.mixer as THREE.AnimationMixer | undefined;
   if (!mixer) {
-    animateCharacter(character, time, pose === "Walk");
+    if (seated) applySeatedPose(character);
+    else {
+      clearSeatedPose(character);
+      animateCharacter(character, time, pose === "Walk");
+    }
     return;
   }
   const actions = character.userData.actions as Map<string, THREE.AnimationAction>;
@@ -614,6 +609,9 @@ function updateCharacter(character: THREE.Group, delta: number, time: number, po
     character.userData.current = next;
   }
   mixer.update(delta);
+  // La pose se aplica después del mixer: si no, Walk/Idle sobrescriben piernas y cadera.
+  if (seated) applySeatedPose(character);
+  else clearSeatedPose(character);
 }
 
 function animateCharacter(character: THREE.Group, time: number, walking: boolean): void {
@@ -741,13 +739,13 @@ function checkerTexture(): THREE.CanvasTexture {
 }
 
 function box(w: number, h: number, d: number, color: number, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
   m.position.set(x, y, z);
   return m;
 }
 
 function cylinder(rt: number, rb: number, h: number, color: number, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), new THREE.MeshLambertMaterial({ color }));
   m.position.set(x, y, z);
   return m;
 }
@@ -789,7 +787,7 @@ function glowTexture(): THREE.CanvasTexture {
 }
 
 function sphere(r: number, color: number, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshLambertMaterial({ color }));
   m.position.set(x, y, z);
   return m;
 }
