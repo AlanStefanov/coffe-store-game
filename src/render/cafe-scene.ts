@@ -86,8 +86,8 @@ export async function createCafeScene(container: HTMLElement, tableCount = 4): P
   const loader = new GLTFLoader();
   const [tableGltf, chairGltf, coffeeCartGltf, characterTemplates] = await Promise.all([
     loader.loadAsync(`${BASE}assets/models/dining_table/dining_table_1k.gltf`),
-    loader.loadAsync(`${BASE}assets/models/dining_chair_02/dining_chair_02_1k.gltf`),
-    loader.loadAsync(`${BASE}assets/models/CoffeeCart_01/CoffeeCart_01_1k.gltf`),
+    loader.loadAsync(`${BASE}assets/models/kaykit-restaurant-bits/Assets/gltf/chair_A.gltf`),
+    loader.loadAsync(`${BASE}assets/models/kaykit-restaurant-bits/Assets/gltf/stove_multi_countertop.gltf`),
     loadCharacterTemplates(loader),
   ]);
 
