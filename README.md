@@ -62,9 +62,18 @@ Variables soportadas por scripts DynamoDB (`create-table`, `seed-score`, `read-s
 - `RANKING_TABLE` (default: `cafe-dash-ranking`)
 - `DYNAMODB_ENDPOINT` (solo relevante en `local`; default: `http://localhost:8000`)
 
+Variables de los smoke tests:
+- `SEED_NAME` (default `BaristaDePrueba`), `SEED_SCORE` (default `1337`, entero `0..9999999999`)
+- `SEED_PLAYER_ID` / `SEED_RUN_ID` (defaults `p_<uuid>` / `r_<uuid>`), `SEED_CREATED_AT` (ISO 8601, default `now`)
+- `SEED_CAFE_REACHED` (`1..4`), `SEED_LEVEL_REACHED` (`1..5`), `SEED_DURATION_MS` (`0..3600000`)
+- `LIMIT` (default `10`, entero `1..100`), `OUTPUT=table|json` (default `table`) para `read-scores.mjs`
+
 Notas:
 - `create-table.mjs` es **idempotente**: si la tabla ya existe, termina con exit code 0 y muestra estado actual (sin recrearla).
-- Los scripts loguean modo/tabla/región/endpoint o perfil (sin secretos ni credenciales).
+- Los scripts validan todas las variables antes de conectar y fallan con un mensaje claro (no escriben items corruptos).
+- `seed-score.mjs` usa el mismo contrato que `src/services/ranking/ranking-model.ts`: `schemaVersion=1`, `displayNameNorm`, score con padding de 10 dígitos y `gsi1sk=SCORE#<invScore>#<createdAt>#<runId>`.
+- `read-scores.mjs` consulta `GSI1` con `ScanIndexForward=true` (score desc) y muestra `rank`, `playerId`, `displayName`, `score`, `cafeReached`, `levelReached`, `createdAt`, `runId`.
+- Los logs muestran solo modo/tabla/región/endpoint o perfil e ids de prueba: **nunca** secretos ni contenido de `~/.aws`.
 
 ### Crear tabla (AWS real, usa perfil de ~/.aws)
 ```bash
@@ -98,6 +107,86 @@ node tools/dynamodb/create-table.mjs
 node tools/dynamodb/seed-score.mjs
 node tools/dynamodb/read-scores.mjs
 ```
+
+## Smoke validation de ranking (US-backend-003)
+
+Flujo reproducible **crear tabla → seed → read**. No necesita AWS real para validar el contrato.
+
+### Local (Docker)
+
+Prerrequisitos: Docker con el daemon corriendo (baja `amazon/dynamodb-local` la primera vez) y `yarn install`.
+
+```bash
+# 1) Levantar DynamoDB Local (perfil "local-db" de docker-compose.tools.yml)
+docker compose -f docker-compose.tools.yml --profile local-db up -d
+
+# 2) Configurar SOLO por entorno (mismo código que en AWS)
+export RANKING_MODE=local
+export RANKING_TABLE=cafe-dash-ranking
+export AWS_REGION=us-east-1
+export DYNAMODB_ENDPOINT=http://localhost:8000
+
+# 3) Crear tabla (idempotente), sembrar y leer el top 10
+node tools/dynamodb/create-table.mjs
+SEED_NAME='Barista Smoke' SEED_SCORE=1337 node tools/dynamodb/seed-score.mjs
+LIMIT=10 node tools/dynamodb/read-scores.mjs
+
+# Salida JSON resumida (útil para CI)
+OUTPUT=json LIMIT=5 node tools/dynamodb/read-scores.mjs
+
+# 4) Bajar el contenedor cuando termines
+docker compose -f docker-compose.tools.yml --profile local-db down
+```
+
+> El servicio `dynamodb-local` corre con `-inMemory`: los datos se pierden al bajar el contenedor,
+> que es lo esperado para un smoke test (y evita problemas de permisos con volúmenes).
+
+Si Node no está en el host, el mismo flujo corre dentro del contenedor `tools` (levantar también `--profile tools`; ahí el endpoint default es `http://dynamodb-local:8000`):
+
+```bash
+docker compose -f docker-compose.tools.yml --profile local-db --profile tools up -d
+# El endpoint dentro de la red de compose es http://dynamodb-local:8000
+docker compose -f docker-compose.tools.yml --profile tools run --rm \
+  -e RANKING_MODE=local -e RANKING_TABLE=cafe-dash-ranking -e AWS_REGION=us-east-1 \
+  -e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+  tools node tools/dynamodb/create-table.mjs
+docker compose -f docker-compose.tools.yml --profile tools run --rm \
+  -e RANKING_MODE=local -e RANKING_TABLE=cafe-dash-ranking -e AWS_REGION=us-east-1 \
+  -e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+  -e SEED_NAME='Barista Smoke' -e SEED_SCORE=1337 \
+  tools node tools/dynamodb/seed-score.mjs
+docker compose -f docker-compose.tools.yml --profile tools run --rm \
+  -e RANKING_MODE=local -e RANKING_TABLE=cafe-dash-ranking -e AWS_REGION=us-east-1 \
+  -e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+  tools node tools/dynamodb/read-scores.mjs
+```
+
+### AWS (perfil de `~/.aws`)
+
+Prerrequisitos: `~/.aws/credentials` y `~/.aws/config` con el perfil (default `cafe-dash-dev`) y permisos `dynamodb:DescribeTable/CreateTable/PutItem/Query` sobre la tabla.
+
+```bash
+export RANKING_MODE=aws
+export AWS_PROFILE=cafe-dash-dev
+export AWS_SDK_LOAD_CONFIG=1
+export AWS_REGION=us-east-1
+export RANKING_TABLE=cafe-dash-ranking
+
+node tools/dynamodb/create-table.mjs
+SEED_NAME='Barista Smoke' SEED_SCORE=1337 node tools/dynamodb/seed-score.mjs
+LIMIT=10 node tools/dynamodb/read-scores.mjs
+```
+
+### Cómo interpretar la salida
+
+- `Seed OK: PROFILE + RUN escritos.` + JSON con `playerId`/`runId`/`score`: seed correcto.
+- `Top N (...)` + tabla ordenada por `score desc` (o JSON con `OUTPUT=json`): lectura correcta vía GSI1.
+- `no tiene runs en LB#v1 (top vacío)`: la tabla existe pero no hay runs; corré el seed con el mismo `RANKING_MODE`.
+- `no se pudo conectar con DynamoDB`: en local, revisá que el contenedor esté arriba y `DYNAMODB_ENDPOINT`; en AWS, red/región/endpoint.
+- `no se encontró la tabla`: corré `create-table.mjs` con la misma tabla/modo.
+- `no se encontró GSI1` / `permisos insuficientes` / `no se pudieron resolver credenciales`: revisá el contrato de la tabla, la política IAM o `AWS_PROFILE`.
+
+Los mensajes nunca incluyen claves ni el contenido de `~/.aws`.
 
 ## Flujo actual (Hito 1)
 - Intro/cinemática simple

@@ -1,11 +1,11 @@
 services:
   dynamodb-local:
     image: amazon/dynamodb-local:latest
-    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    # Modo smoke: en memoria, sin volumen (la imagen corre como uid 1000 y los
+    # volúmenes creados por Docker/root no son escribibles sin chmod/user overrides).
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports:
       - "8000:8000"
-    volumes:
-      - ./.dynamodb:/home/dynamodblocal/data
     profiles: ["local-db"]
 
   # Servidor estático para probar build/headers/caché de assets
