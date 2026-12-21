@@ -1,5 +1,6 @@
 import type { LeaderboardEntry } from "../services/ranking";
 import type { PlayerProfile } from "../shared/types";
+import { escapeHtml } from "../shared/utils";
 import { mountIntroFrame } from "./intro-scene";
 
 export interface MenuSceneOptions {
@@ -61,6 +62,4 @@ export function renderMenu(
   container.querySelector<HTMLButtonElement>("#btn-back-intro")?.addEventListener("click", onBackToIntro, { once: true });
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
-}
+

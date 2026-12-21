@@ -6,7 +6,7 @@ import { renderNameEntry } from "../scenes/name-entry-scene";
 import { runLevel } from "./level-session";
 import { cafe01 } from "../campaign/cafes/cafe-01";
 import { renderResults } from "../scenes/results-scene";
-import { createId, nowIso } from "../shared/utils";
+import { createId, escapeHtml, nowIso } from "../shared/utils";
 import type { PlayerProfile, RunResult } from "../shared/types";
 import { gameState, setLastResult, setProfile, setScene } from "./state";
 import { appConfig } from "./config";
@@ -161,15 +161,21 @@ export class GameApp {
   private async showResults(result: RunResult, outcome: "ganado" | "perdido"): Promise<void> {
     try {
       setScene("results");
-      let submitStatus = "Enviando puntaje al ranking...";
+      let submitStatus: "sending" | "saved" | "error" = "sending";
 
-      const render = (status: string): void => {
+      const render = (status: "sending" | "saved" | "error"): void => {
         renderResults(this.uiRoot, {
           result,
           outcome,
           submitStatus: status,
-          onBack: () => void this.showMenu(),
-          onPlayAgain: () => void this.playTestRun(),
+          onBack: () => {
+            if (gameState.scene !== "results") return;
+            void this.showMenu();
+          },
+          onPlayAgain: () => {
+            if (gameState.scene !== "results") return;
+            void this.playTestRun();
+          },
         });
       };
 
@@ -177,10 +183,10 @@ export class GameApp {
       try {
         const ranking = await this.rankingPromise;
         await ranking.submitRun(result);
-        submitStatus = "Puntaje guardado en ranking. La falsa modestia también suma.";
+        submitStatus = "saved";
       } catch (err) {
         console.warn("No se pudo enviar el puntaje:", err);
-        submitStatus = "No se pudo enviar el puntaje al ranking remoto. El resultado quedó en esta sesión.";
+        submitStatus = "error";
       }
       // Evita re-render si el jugador ya navegó a otra escena.
       if (gameState.scene === "results" && gameState.lastResult?.runId === result.runId) {
@@ -229,6 +235,4 @@ export class GameApp {
   }
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
-}
+

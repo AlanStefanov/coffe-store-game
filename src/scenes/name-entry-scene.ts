@@ -1,5 +1,6 @@
 import { validateDisplayName, sanitizeDisplayName } from "../services/ranking/ranking-model";
 import { DISPLAY_NAME_MAX, DISPLAY_NAME_MIN } from "../shared/constants";
+import { escapeHtml } from "../shared/utils";
 import { mountIntroFrame } from "./intro-scene";
 
 export interface NameEntrySceneOptions {
@@ -72,6 +73,4 @@ export function renderNameEntry(
   input?.select();
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
-}
+
